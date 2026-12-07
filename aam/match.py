@@ -72,7 +72,8 @@ def _words(chunks: Sequence[Chunk], indices: Sequence[int]) -> np.ndarray:
 
 def match(answer: SegmentedAnswer, statement_vectors: Sequence[np.ndarray], chunks: Sequence[Chunk], *,
           covered_delta: float = 0.05, weak_delta: float = 0.15,
-          page_vectors: Optional[dict] = None, answer_vector: Optional[np.ndarray] = None) -> MatchResult:
+          page_vectors: Optional[dict] = None, answer_vector: Optional[np.ndarray] = None,
+          topic_vectors: Optional[dict] = None) -> MatchResult:
     """`page_vectors` maps (origin, url) to the embedding of the whole page; pages without one use the
     word-weighted average of their chunk vectors. `answer_vector` is the embedding of the whole answer
     text; without it the word-weighted average of the statement vectors stands in."""
@@ -124,7 +125,9 @@ def match(answer: SegmentedAnswer, statement_vectors: Sequence[np.ndarray], chun
     topic_matches = []
     for topic in answer.topics:
         rows = [position[s.id] for s in topic.statements]
-        topic_vector = weighted_mean(s_matrix[rows], s_weights[rows])
+        whole_topic = (topic_vectors or {}).get(topic.id)
+        topic_vector = (unit_rows(np.asarray(whole_topic, dtype=np.float32)[None, :])[0] if whole_topic is not None
+                        else weighted_mean(s_matrix[rows], s_weights[rows]))
         own_scores = own_matrix @ topic_vector
         own_hit = _hit(own, own_scores.argmax(), own_scores.max())
         source_hit = None

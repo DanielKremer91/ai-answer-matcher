@@ -165,6 +165,7 @@ class RunMeta:
     whole_pages: int = 0  # pages whose vector is the embedding of the whole text
     mean_pages: int = 0  # pages whose vector is the average of their chunk vectors
     whole_answer: bool = False  # the answer vector is the embedding of the whole answer text
+    whole_topics: int = 0  # topics whose vector is the embedding of the whole topic text
 
 
 @dataclass(frozen=True)
@@ -180,3 +181,4 @@ class Result:
     page_vectors: dict = field(default_factory=dict)  # (origin, url) -> whole-text vector where available
     topic_hits: dict = field(default_factory=dict)  # topic id -> (own Hit, source Hit|None, window_words); kept for rematch
     answer_vector: object = None  # embedding of the whole answer text; None -> mean of the statement vectors
+    topic_vectors: dict = field(default_factory=dict)  # topic id -> embedding of the whole topic text

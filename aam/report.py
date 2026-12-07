@@ -244,6 +244,9 @@ def protocol_frame(result: Result) -> pd.DataFrame:
                            f"{meta.mean_pages} als Durchschnitt ihrer Chunks"),
         ("Antwortvektor", "AI-Antwort komplett eingebettet" if meta.whole_answer
                           else "Durchschnitt der Aussagen-Vektoren"),
+        ("Themenvektoren", f"{_count(meta.whole_topics, 'Thema', 'Themen')} als ganzer Text eingebettet "
+                           "(Überschrift plus Aussagen)" if meta.whole_topics
+                           else "Durchschnitt der Aussagen-Vektoren je Thema"),
     ]
     rows += [("Chunking", line) for line in protocol_lines(
         result.answer, result.own_stats, result.source_stats, meta.failed, prechunked=meta.prechunked,
@@ -293,7 +296,7 @@ COLUMN_EXPLANATIONS = {
     ("Themen", "Anzahl Aussagen"): "Wie viele Aussagen der AI-Antwort zu diesem Thema gehören.",
     ("Themen", "Beste eigene URL"): "Deine Seite mit der Passage, die dem Thema am nächsten kommt.",
     ("Themen", "Beste eigene Passage"): "Diese Passage im Wortlaut: ein Fenster in Themengröße aus deiner Seite, nicht ein Chunk aus Schritt 4.",
-    ("Themen", "Score eigen"): "Wie nah deine beste Passage am Thema als Ganzem liegt. " + _SCORE_NOTE,
+    ("Themen", "Score eigen"): "Wie nah deine beste Passage am Thema als Ganzem liegt: das ganze Subthema der AI-Antwort gegen eine gleich große Passage deiner Seite. " + _SCORE_NOTE,
     ("Themen", "Beste Quell-URL"): "Die Quelle mit der Passage, die dem Thema am nächsten kommt.",
     ("Themen", "Beste Quell-Passage"): "Diese Passage im Wortlaut, ein Fenster in Themengröße aus der Quelle.",
     ("Themen", "Score Quelle"): "Wie nah die beste Passage der Quellen am Thema liegt.",
@@ -349,7 +352,7 @@ COLUMN_CALCULATIONS = {
     ("Seiten", "Aussagen abgedeckt"): "Pro Aussage: bester Chunk dieser Seite minus bester Chunk aller Quellen. Liegt die Differenz über −Schwelle „abgedeckt“, zählt die Aussage.",
     ("Seiten", "Aussagen mit bestem Chunk"): "Pro Aussage wird der Chunk mit dem höchsten Kosinus über alle eigenen Seiten gesucht; gezählt wird, wie oft er auf dieser Seite liegt.",
     ("Seiten", "Seitenvektor"): "Passt der Seitentext in die Grenze des Anbieters, wird er als ein Text eingebettet. Sonst: Mittelwert der Chunk-Embeddings, jeder Chunk mit seiner Wortzahl gewichtet, dann auf Länge 1 normiert.",
-    ("Themen", "Score eigen"): "Themenvektor = Mittelwert der Embeddings aller Aussagen des Themas, mit Wortzahl gewichtet. Deine Seiten werden in Fenster von Themenlänge × Chunk-Faktor geschnitten (Satzgrenzen, ein Satz Überlappung), jedes Fenster eingebettet. Höchster Kosinus zwischen Themenvektor und einem Fenster.",
+    ("Themen", "Score eigen"): "Themenvektor = Embedding des ganzen Thementexts als ein Stück (Überschrift plus alle Aussagen des Themas; nur wenn das scheitert, der Mittelwert der Aussagen-Embeddings). Deine Seiten werden in Fenster von Themenlänge × Chunk-Faktor geschnitten (Satzgrenzen, ein Satz Überlappung), jedes Fenster eingebettet. Höchster Kosinus zwischen Themenvektor und einem Fenster.",
     ("Themen", "Score Quelle"): "Wie Score eigen, mit den Fenstern der Quellen.",
     ("Themen", "Delta"): "Score eigen minus Score Quelle.",
     ("Themen", "Passagengröße"): "Fenstergröße = Wortzahl des Themas × Chunk-Faktor, begrenzt auf 15 bis 300 Wörter. Fenster werden über die zehn eigenen Seiten mit dem höchsten Seitenvektor-Kosinus zum Thema und über alle Quellen gelegt.",

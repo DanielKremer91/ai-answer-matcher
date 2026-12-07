@@ -16,9 +16,40 @@ from aam.compare import Embed
 from aam.match import unit_rows, weighted_mean
 from aam.models import OWN, SOURCE, Hit, SegmentedAnswer, Topic
 
+INTRO_LABEL = "Einleitung"  # same value as aam.segment.INTRO_LABEL (no import: segment does not depend on topics)
+
 TOPIC_MIN_WORDS = 15
 TOPIC_MAX_WORDS = 300
 TOPIC_WINDOW_PAGES = 10  # own pages that get topic windows, chosen by page vector; sources always
+
+
+def topic_text(topic: Topic, *, with_label: bool = True) -> str:
+    """The topic as one text for embedding: its heading and all its statements, in order.
+
+    A lead-in label that the sentence split repeated on every part ("Die Fahrt: ... / Die Fahrt: ...")
+    is kept on the first of those statements only, so the text reads like the answer did.
+    """
+    lines: list[str] = []
+    previous_label = None
+    for statement in topic.statements:
+        text = statement.text
+        label, sep, rest = text.partition(": ")
+        if sep and rest and label == previous_label:
+            text = rest
+        elif sep and rest and len(label.split()) <= 5:
+            previous_label = label
+        else:
+            previous_label = None
+        lines.append(text)
+    if with_label and topic.label and topic.label != INTRO_LABEL:
+        lines.insert(0, topic.label)
+    return "\n".join(lines)
+
+
+def topic_texts(answer: SegmentedAnswer) -> dict:
+    """Topic id -> text to embed. Labels made up by the tool (introduction, semantic split) are left out."""
+    with_label = answer.method != "semantic"
+    return {topic.id: topic_text(topic, with_label=with_label) for topic in answer.topics}
 
 
 def topic_target(topic: Topic, content_factor: float) -> int:
@@ -34,8 +65,12 @@ def topic_windows(text: str, target_words: int) -> list[str]:
 
 
 def topic_hits(answer: SegmentedAnswer, statement_vectors: Sequence[np.ndarray], page_texts: dict,
-               page_vectors: dict, embed: Embed, content_factor: float) -> dict:
+               page_vectors: dict, embed: Embed, content_factor: float,
+               topic_vectors: Optional[dict] = None) -> dict:
     """Per topic id: (best own Hit, best source Hit or None, window words).
+
+    `topic_vectors` maps topic id to the embedding of the whole topic text; a topic without one falls
+    back to the word-weighted mean of its statement vectors.
 
     Pages without text (reused chunk export) are skipped; a topic without any own window keeps no entry,
     so the caller falls back to the chunk-level hits.
@@ -52,7 +87,9 @@ def topic_hits(answer: SegmentedAnswer, statement_vectors: Sequence[np.ndarray],
     plans = []  # (topic, vector, target, own candidates, windows per url)
     for topic in answer.topics:
         rows = [position[s.id] for s in topic.statements]
-        vector = weighted_mean(s_matrix[rows], weights[rows])
+        whole = (topic_vectors or {}).get(topic.id)
+        vector = (unit_rows(np.asarray(whole, dtype=np.float32)[None, :])[0] if whole is not None
+                  else weighted_mean(s_matrix[rows], weights[rows]))
         target = topic_target(topic, content_factor)
         candidates = own_pages
         if len(own_pages) > TOPIC_WINDOW_PAGES:

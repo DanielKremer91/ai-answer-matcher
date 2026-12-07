@@ -14,7 +14,7 @@ from aam.embeddings import EmbeddingProvider, embed_cached, fits_whole_text
 from aam.ingest.chunks_file import check_dimension
 from aam.ingest.urls import url_key
 from aam.match import match, with_topic_hits
-from aam.topics import topic_hits
+from aam.topics import topic_hits, topic_texts
 from aam.models import OWN, SOURCE, Chunk, ChunkStats, Document, FailedUrl, Result, RunMeta, SegmentedAnswer
 from aam.sections import plain_text
 from aam.segment import Embed, segment_answer
@@ -44,6 +44,7 @@ class Prepared:
         texts.update(self.page_texts.values())
         if self.answer_text.strip():
             texts.add(self.answer_text.strip())
+        texts.update(topic_texts(self.answer).values())
         return len(texts)
 
     def _chunks_to_embed(self) -> list[Chunk]:
@@ -158,9 +159,12 @@ def analyze(prepared: Prepared, provider: EmbeddingProvider, cache, *, covered_d
     # text too (it is short; a text over the provider's limit falls back to the mean of the statements).
     answer_text = prepared.answer_text.strip()
     whole_answer = answer_text if answer_text and fits_whole_text(provider.name, answer_text) else ""
+    # A topic is compared with topic-sized windows that are embedded as whole texts, so the topic is
+    # embedded as one text too (heading plus statements), not averaged from its statements.
+    whole_topics = topic_texts(prepared.answer)
     embedder = _StagedEmbedder(provider, cache, progress,
                                statement_texts + [c.text for c in to_embed] + list(whole_pages.values())
-                               + ([whole_answer] if whole_answer else []))
+                               + ([whole_answer] if whole_answer else []) + list(whole_topics.values()))
 
     def embed_chunks(chunks: list[Chunk]) -> list[Chunk]:
         vectors = embedder.embed([c.text for c in chunks])
@@ -194,10 +198,14 @@ def analyze(prepared: Prepared, provider: EmbeddingProvider, cache, *, covered_d
                     if v is not None}
     pages = {(c.origin, c.url) for c in own + sources}
     answer_vector = embedder.embed([whole_answer])[0] if whole_answer else None
+    topic_vectors = {topic_id: v for topic_id, v in zip(whole_topics, embedder.embed(list(whole_topics.values())))
+                     if v is not None}
     matched = match(prepared.answer, statement_vectors, own + sources, covered_delta=covered_delta,
-                    weak_delta=weak_delta, page_vectors=page_vectors, answer_vector=answer_vector)
+                    weak_delta=weak_delta, page_vectors=page_vectors, answer_vector=answer_vector,
+                    topic_vectors=topic_vectors)
     hits = topic_hits(prepared.answer, statement_vectors, prepared.page_texts, page_vectors,
-                      lambda texts: embedder.embed(texts), prepared.answer.content_factor)
+                      lambda texts: embedder.embed(texts), prepared.answer.content_factor,
+                      topic_vectors=topic_vectors)
     matched = with_topic_hits(matched, hits)
     meta = RunMeta(
         keyword=prepared.answer.keyword,
@@ -217,9 +225,10 @@ def analyze(prepared: Prepared, provider: EmbeddingProvider, cache, *, covered_d
         whole_pages=len(pages & set(page_vectors)),
         mean_pages=len(pages - set(page_vectors)),
         whole_answer=answer_vector is not None,
+        whole_topics=len(topic_vectors),
     )
     return Result(meta, matched, prepared.answer, own, sources, prepared.own_stats, prepared.source_stats,
-                  list(statement_vectors), page_vectors, hits, answer_vector)
+                  list(statement_vectors), page_vectors, hits, answer_vector, topic_vectors)
 
 
 def _require_statement_vectors(vectors: Sequence[Optional[np.ndarray]]) -> None:
@@ -231,7 +240,7 @@ def rematch(result: Result, *, covered_delta: float, weak_delta: float) -> Resul
     """New thresholds on an existing result; no embedding call."""
     matched = match(result.answer, result.statement_vectors, result.own_chunks + result.source_chunks,
                     covered_delta=covered_delta, weak_delta=weak_delta, page_vectors=result.page_vectors,
-                    answer_vector=result.answer_vector)
+                    answer_vector=result.answer_vector, topic_vectors=result.topic_vectors)
     matched = with_topic_hits(matched, result.topic_hits)
     meta = dataclasses.replace(result.meta, covered_delta=covered_delta, weak_delta=weak_delta)
     return dataclasses.replace(result, meta=meta, match=matched)

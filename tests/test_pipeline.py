@@ -26,7 +26,7 @@ def test_prepare_segments_and_chunks_with_the_derived_target():
     assert (prepared.own_stats.documents, prepared.own_stats.chunks, prepared.own_stats.merged) == (2, 3, 2)
     assert prepared.source_stats.chunks == 2
     assert prepared.prechunked is False and prepared.warnings == () and prepared.failed == ()
-    assert prepared.texts_to_embed == 11  # 5 statements + 2 chunks with other text + 3 whole pages + whole answer; 3 chunks repeat a statement
+    assert prepared.texts_to_embed == 13  # 5 statements + 2 chunks with other text + 3 whole pages + whole answer + 2 topic texts (the intro topic equals its statement); 3 chunks repeat a statement
 
 
 def test_target_override_changes_the_chunking():
@@ -72,12 +72,12 @@ def test_second_analysis_reuses_cached_embeddings():
     prepared = prepare(KEYWORD, ANSWER, own_docs=OWN_DOCS, source_docs=SOURCE_DOCS)
     seen = []
     analyze(prepared, provider, cache, progress=lambda done, total: seen.append((done, total)))
-    assert provider.calls == 14 and seen[-1] == (14, 14)  # + topic windows (line breaks end a sentence), + whole answer
+    assert provider.calls == 16 and seen[-1] == (16, 16)  # + topic windows, + whole answer, + 2 topic texts
     analyze(prepared, provider, cache, weak_delta=0.3)
-    assert provider.calls == 14
+    assert provider.calls == 16
     fresh = prepare(KEYWORD, ANSWER, own_docs=OWN_DOCS, source_docs=SOURCE_DOCS)
     analyze(fresh, provider, cache)
-    assert provider.calls == 14
+    assert provider.calls == 16
 
 
 def test_rematch_applies_new_thresholds_without_embedding():
@@ -102,7 +102,7 @@ def test_reusing_exported_chunks_gives_the_same_results_and_embeds_less():
     assert (prepared.own_stats.documents, prepared.own_stats.chunks) == (2, 3)
     provider = FakeProvider()
     second = analyze(prepared, provider, None)
-    assert provider.calls == 7  # the statements, the whole answer and the whole source page; the source chunks repeat two statements
+    assert provider.calls == 9  # the statements, the whole answer, 2 topic texts and the whole source page; the source chunks repeat two statements
     assert second.meta.prechunked is True
     for a, b in zip(first.match.statements, second.match.statements):
         assert (a.own.url, a.status) == (b.own.url, b.status)
@@ -219,7 +219,7 @@ def test_analyze_does_not_change_prepared():
     before = prepared.texts_to_embed
     result = analyze(prepared, FakeProvider(), None)
     assert all(c.vector is None for c in all_chunks(prepared))
-    assert prepared.texts_to_embed == before == 11
+    assert prepared.texts_to_embed == before == 13
     assert all(c.vector is not None for c in result.own_chunks + result.source_chunks)
 
 
@@ -263,8 +263,8 @@ def test_prechunked_run_reports_one_continuous_progress():
         *SOURCE_DOCS])
     provider, seen = FakeProvider(), []
     analyze(prepared, provider, None, progress=lambda done, total: seen.append((done, total)))
-    assert provider.calls == 8  # 5 statements, the whole answer, the whole foerderung page; the extra page equals its one chunk
-    assert seen[-1] == (8, 8) and {total for _, total in seen} == {8}
+    assert provider.calls == 10  # 5 statements, the whole answer, 2 topic texts, the whole foerderung page; the extra page equals its one chunk
+    assert seen[-1] == (10, 10) and {total for _, total in seen} == {10}
     done = [d for d, _ in seen]
     assert done == sorted(done)
 
@@ -338,7 +338,7 @@ def test_pages_are_embedded_whole_when_they_fit_the_model():
     assert OWN_DOCS[0].text in provider.texts and SOURCE_DOCS[0].text in provider.texts
     assert set(result.page_vectors) == set(prepared.page_texts)
     assert (result.meta.whole_pages, result.meta.mean_pages) == (3, 0)
-    assert prepared.texts_to_embed == 7 + 3 + 1  # + the whole answer
+    assert prepared.texts_to_embed == 7 + 3 + 1 + 2  # + the whole answer + 2 topic texts
 
 
 def test_overlong_pages_fall_back_to_the_chunk_average():
@@ -415,3 +415,30 @@ def test_page_score_uses_the_embedding_of_the_whole_answer():
     prepared_long = prepare("dachsanierung kosten", long_answer, own_docs=OWN_DOCS, source_docs=SOURCE_DOCS)
     result_long = analyze(prepared_long, FakeProvider(), MemoryCache())
     assert result_long.meta.whole_answer is False and result_long.answer_vector is None
+
+
+def test_topics_are_embedded_as_whole_texts_with_their_heading():
+    from aam.topics import topic_texts
+
+    provider = FakeProvider()
+    prepared = prepare("dachsanierung kosten", ANSWER, own_docs=OWN_DOCS, source_docs=SOURCE_DOCS)
+    texts = topic_texts(prepared.answer)
+    assert texts[1] == ("Kosten im Überblick\nEine Neueindeckung ohne Dämmung liegt bei 100 bis 150 Euro pro Quadratmeter.\n"
+                        "Mit Dämmung steigen die Kosten auf 200 bis 300 Euro pro Quadratmeter.")
+    assert not texts[0].startswith("Einleitung")  # a label the tool made up is no part of the text
+    result = analyze(prepared, provider, MemoryCache())
+    assert set(result.topic_vectors) == {0, 1, 2} and result.meta.whole_topics == 3
+    assert texts[1] in provider.seen_texts and texts[2] in provider.seen_texts
+    again = rematch(result, covered_delta=0.02, weak_delta=0.3)
+    assert [t.own.score for t in again.match.topics] == [t.own.score for t in result.match.topics]
+
+
+def test_topic_text_keeps_a_repeated_lead_in_label_only_once():
+    from aam.segment import segment_answer
+    from aam.topics import topic_texts
+
+    answer = segment_answer("welpe", "Ankunft\n- Die Fahrt: Transportieren Sie den Welpen gesichert in einer Transportbox im Auto. "
+                            "Bringen Sie vom Züchter eine Decke mit, die nach der Mutter riecht.")
+    assert [s.text[:11] for s in answer.statements] == ["Die Fahrt: ", "Die Fahrt: "]
+    assert topic_texts(answer)[0] == ("Ankunft\nDie Fahrt: Transportieren Sie den Welpen gesichert in einer Transportbox im Auto.\n"
+                                      "Bringen Sie vom Züchter eine Decke mit, die nach der Mutter riecht.")
