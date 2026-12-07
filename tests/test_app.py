@@ -1064,3 +1064,15 @@ def test_stage1_sidebar_offers_the_layout_switch_and_a_factor_up_to_five():
     assert any(c.key == "ignore_layout" and c.value is False for c in at.sidebar.checkbox)
     factor = next(s for s in at.sidebar.slider if s.key == "content_factor")
     assert factor.max == 5.0
+
+
+def test_cited_urls_of_a_markdown_answer_can_be_taken_over_as_source_urls():
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.text_area(key="answer").set_value(
+        "Nachschneiden ist nur bedingt sinnvoll. [[1](https://www.autodoc.de/info/a), [2](https://www.youtube.com/watch?v=x)]").run()
+    take = next(b for b in at.button if b.key == "take_cited_urls")
+    assert take.label == "1 Quell-URLs aus der AI-Antwort übernehmen"
+    take.click().run()
+    assert not at.exception
+    assert at.text_area(key="source_urls").value == "https://www.autodoc.de/info/a"
+    assert not any(b.key == "take_cited_urls" for b in at.button)  # nothing left to take over

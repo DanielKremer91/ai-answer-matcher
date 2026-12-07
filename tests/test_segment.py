@@ -361,3 +361,48 @@ def test_video_blocks_copied_with_the_answer_are_dropped():
                                    "Mehrsparten-Hauseinführung richtig setzen",
                                    "Biegesteife Mantelrohre führen die Leitungen nach draußen."]
     assert dropped == ["YouTube", "·Andreas Zink", "12:34", "1,2 Mio. Aufrufe", "vor 2 Jahren", "Weitere Videos"]
+
+
+MARKDOWN_COPY = """Das Nachschneiden von Scheibenwischern ist nur bedingt sinnvoll und eignet sich als Übergangslösung. [[1](https://www.autodoc.de/info/nachschneiden), [2](https://hella.example/de/article/nachschneiden)]
+Nachteile und Risiken
+
+* Verlust der Beschichtung. Neue Wischer besitzen eine spezielle Graphitbeschichtung für ruhiges Gleiten. Diese Schicht wird beim Schneiden entfernt, was oft zu Quietschen führt. [[1](https://www.motor-talk.de/forum/x.html), [2](https://hella.example/de/article/nachschneiden)]
+* Hohe Fehleranfälligkeit. Wird das Werkzeug nicht exakt gerade geführt, franst das Gummi aus. [[1](https://www.youtube.com/watch?v=abc&t=168)]
+
+Tipps für ein gutes Ergebnis
+Falls du es ausprobieren möchtest, empfiehlt der [ADAC Ratgeber](https://www.adac.de/pflege/nachschneiden/?utm_source=x&srsltid=AbC) folgende Vorbereitung:
+
+* Gründlich reinigen. Entferne vorab Schmutz und Sandkörner vom Gummi, damit die Klinge nicht abrutscht.
+
+Im folgenden Video siehst du Schritt für Schritt, wie das Nachschneiden funktioniert:
+"""
+
+
+def test_markdown_copy_loses_footnotes_links_and_video_pointer_and_reads_period_lead_ins_as_labels():
+    answer = segment_answer("scheibenwischer nachschneiden", MARKDOWN_COPY)
+    assert [t.label for t in answer.topics] == ["Einleitung", "Nachteile und Risiken", "Tipps für ein gutes Ergebnis"]
+    texts = [s.text for s in answer.statements]
+    assert not any("](" in t or "[1]" in t or "http" in t for t in texts)
+    assert "Verlust der Beschichtung: Neue Wischer besitzen eine spezielle Graphitbeschichtung für ruhiges Gleiten." in texts
+    assert "Verlust der Beschichtung: Diese Schicht wird beim Schneiden entfernt, was oft zu Quietschen führt." in texts
+    assert "Hohe Fehleranfälligkeit: Wird das Werkzeug nicht exakt gerade geführt, franst das Gummi aus." in texts
+    assert any(t.startswith("Falls du es ausprobieren möchtest, empfiehlt der ADAC Ratgeber folgende") for t in texts)
+    assert not any("Video" in t for t in texts)
+    assert any(line.startswith("Im folgenden Video") for line in answer.removed_lines)
+
+
+def test_cited_urls_are_deduplicated_cleaned_and_skip_videos():
+    from aam.segment import cited_urls
+
+    assert cited_urls(MARKDOWN_COPY) == ["https://www.autodoc.de/info/nachschneiden",
+                                         "https://hella.example/de/article/nachschneiden",
+                                         "https://www.motor-talk.de/forum/x.html",
+                                         "https://www.adac.de/pflege/nachschneiden/"]
+    assert cited_urls("Kein Link hier.") == [] and cited_urls("") == []
+
+
+def test_period_lead_in_applies_to_bullets_only_and_not_to_numbers_or_abbreviations():
+    answer = segment_answer("kw", "Kosten\n- Ca. 50 Euro pro Meter fallen an. Dazu kommt die Anfahrt des Betriebs.\n"
+                                  "Kurz gesagt. Die KfW fördert die Dachdämmung mit zinsgünstigen Krediten.")
+    texts = [s.text for s in answer.statements]
+    assert not any(t.startswith("Ca:") or t.startswith("Kurz gesagt:") for t in texts)

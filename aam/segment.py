@@ -52,6 +52,17 @@ _DOMAIN_LINE = re.compile(r"^\s*[\w-]+(?:\.[\w-]+)*\.(?:de|com|org|net|at|ch|eu|
                           re.IGNORECASE)
 _LEADING_SYMBOLS = re.compile("^[\\s\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]+")
 _MAX_CHIP_WORDS = 6
+# Copied as Markdown, the answer carries its sources as link footnotes: "[[1](https://…), [2](https://…)]".
+_CITATION_GROUP = re.compile(r"\s*\[\s*\[\d+\]\([^)\s]*\)(?:\s*,\s*\[\d+\]\([^)\s]*\))*\s*\]")
+_BARE_FOOTNOTE = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\](?!\()")
+_MD_LINK = re.compile(r"\[([^\]\[]+)\]\((https?://[^)\s]+)\)")
+_URL_IN_LINK = re.compile(r"\]\((https?://[^)\s]+)\)")
+_VIDEO_POINTER = re.compile(r"^\s*(?:im folgenden video|in diesem video|in folgendem video|das folgende video|"
+                            r"dieses video|im video unten|sieh dir (?:das|dieses) video)\b", re.IGNORECASE)
+_VIDEO_HOSTS = ("youtube.com", "youtu.be", "vimeo.com", "tiktok.com")
+# A bullet that opens with a short phrase and a full stop ("Flexibles Material. Das Gummi …") is a bold
+# lead-in whose markup got lost in copying; it is read like "Flexibles Material: Das Gummi …".
+_PERIOD_LEAD = re.compile(r"^(?P<label>[^.:!?\d]{4,60})\.\s+(?P<rest>\S.*)$")
 # Video blocks copied along with the answer: platform name, duration, view count, age, "Weitere Videos".
 _VIDEO_LINE = re.compile(
     r"^\s*(?:youtube|video|videos|weitere videos|mehr videos|videos ansehen|wiedergabe|"
@@ -80,7 +91,9 @@ class _Draft:
 def clean_pasted(text: str) -> tuple[str, list[str]]:
     """Drop source chips and video blocks from an answer copied out of Google's AI Mode / AI Overview and
     strip leading emoji from heading lines. Returns the cleaned text and the dropped lines."""
-    raw = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    text = _CITATION_GROUP.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = _BARE_FOOTNOTE.sub("", _MD_LINK.sub(r"\1", text))
+    raw = text.split("\n")
     chips: set[str] = set()
     for i, line in enumerate(raw):
         if not _PLUS_LINE.match(line):
@@ -96,11 +109,44 @@ def clean_pasted(text: str) -> tuple[str, list[str]]:
     for line in raw:
         stripped = line.strip()
         if stripped and (_PLUS_LINE.match(line) or _AUTHOR_LINE.match(line) or _DOMAIN_LINE.match(line)
-                         or _VIDEO_LINE.match(line) or stripped in chips):
+                         or _VIDEO_LINE.match(line) or _VIDEO_POINTER.match(line) or stripped in chips):
             dropped.append(stripped)
             continue
         kept.append(_LEADING_SYMBOLS.sub("", line) if stripped else line)
     return "\n".join(kept), dropped
+
+
+_TRACKING = ("srsltid", "gclid", "fbclid", "msclkid")
+
+
+def _without_tracking(url: str) -> str:
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+             if k.lower() not in _TRACKING and not k.lower().startswith("utm_")]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+
+def cited_urls(text: str) -> list[str]:
+    """Source URLs an answer copied as Markdown carries in its links, in order of first appearance,
+    without tracking parameters and without video platforms (a video has no main content to compare)."""
+    from aam.ingest.urls import url_key
+
+    seen: set[str] = set()
+    out: list[str] = []
+    for url in _URL_IN_LINK.findall(text or ""):
+        url = _without_tracking(url)
+        if any(host in url.lower() for host in _VIDEO_HOSTS):
+            continue
+        key = url_key(url)
+        if key not in seen:
+            seen.add(key)
+            out.append(url)
+    return out
 
 
 def _parse_lines(text: str) -> list[_Line]:
@@ -117,6 +163,10 @@ def _parse_lines(text: str) -> list[_Line]:
         body = normalize_space(body.replace("**", "").replace("__", ""))
         if not body:
             continue
+        if bullet and not forced:
+            period_lead = _PERIOD_LEAD.match(body)
+            if period_lead and count_words(period_lead["label"]) <= MAX_LEAD_WORDS:
+                body = f"{period_lead['label'].strip()}: {period_lead['rest'].strip()}"
         lines.append(_Line(body, bullet, forced, blank))
         blank = False
     return lines

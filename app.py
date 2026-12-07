@@ -213,6 +213,12 @@ with st.sidebar:
 
 # ---------------------------------------------------------------- helpers
 
+def take_cited_urls(urls: list) -> None:
+    """Button callback: append the URLs cited in the pasted answer to the source URL field."""
+    current = (state.get("source_urls") or "").strip()
+    state["source_urls"] = "\n".join([line for line in [current, *urls] if line])
+
+
 def make_provider():
     return embeddings.make_provider(provider_name, model, api_key=api_key, base_url=base_url)
 
@@ -487,6 +493,12 @@ def render_stage1() -> None:
     source_urls = parse_urls(st.text_area(
         "Quell-URLs (eine pro Zeile). Das Tool lädt den Content selbst.", value=kept("source_urls", ""),
         key="source_urls", height=110))
+    cited = [u for u in segment.cited_urls(answer_text) if url_key(u) not in {url_key(x) for x in source_urls}]
+    if cited:
+        st.button(f"{len(cited)} Quell-URLs aus der AI-Antwort übernehmen", key="take_cited_urls",
+                  on_click=take_cited_urls, args=(cited,),
+                  help="Die eingefügte AI-Antwort enthält Links auf ihre Quellen. Ein Klick trägt sie oben ein. "
+                       "Video-Links (YouTube und ähnliche) werden ausgelassen.")
     source_file = st.file_uploader(
         "Frog-Export der Quellseiten (URL und Main Content)", type=UPLOAD_TYPES, key="source_upload")
     source_parsed = parse_upload(source_file, SOURCE, "source_parsed", chunks_error=SOURCE_CHUNKS_ERROR)
