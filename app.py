@@ -166,8 +166,9 @@ with st.sidebar:
         ignore_layout = st.checkbox(
             "Layout ignorieren (feste Fenster)", value=kept("ignore_layout", False), key="ignore_layout",
             help="Statt Absatz für Absatz wird der Seitentext als Fließtext an Satzgrenzen in Fenster der Zielgröße "
-                 "geschnitten, mit einem Satz Überlappung, wie bei den Themen. Absatz- und Listengrenzen spielen "
-                 "dann keine Rolle. Die beiden Schalter oben sind damit ohne Wirkung. Zum Vergleichen gedacht: "
+                 "geschnitten, mit einem Satz Überlappung, wie bei den Themen. Ein Fenster darf über Absätze "
+                 "hinweglaufen; ein Zeilenumbruch gilt dabei als Satzende, damit Listen und Überschriften ohne "
+                 "Punkt nicht zu einem Klumpen verschmelzen. Die beiden Schalter oben sind damit ohne Wirkung. Zum Vergleichen gedacht: "
                  "Standard ist das Chunking nach Absätzen, weil ein Absatz meist einen Gedanken trägt und sich "
                  "als Passage zitieren lässt.")
         st.caption("Status einer Aussage, gemessen am Abstand zwischen deinem besten Chunk und dem besten "

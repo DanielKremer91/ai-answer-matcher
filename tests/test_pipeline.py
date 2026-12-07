@@ -72,12 +72,12 @@ def test_second_analysis_reuses_cached_embeddings():
     prepared = prepare(KEYWORD, ANSWER, own_docs=OWN_DOCS, source_docs=SOURCE_DOCS)
     seen = []
     analyze(prepared, provider, cache, progress=lambda done, total: seen.append((done, total)))
-    assert provider.calls == 13 and seen[-1] == (13, 13)  # + topic windows of the two topics with content, + whole answer
+    assert provider.calls == 14 and seen[-1] == (14, 14)  # + topic windows (line breaks end a sentence), + whole answer
     analyze(prepared, provider, cache, weak_delta=0.3)
-    assert provider.calls == 13
+    assert provider.calls == 14
     fresh = prepare(KEYWORD, ANSWER, own_docs=OWN_DOCS, source_docs=SOURCE_DOCS)
     analyze(fresh, provider, cache)
-    assert provider.calls == 13
+    assert provider.calls == 14
 
 
 def test_rematch_applies_new_thresholds_without_embedding():

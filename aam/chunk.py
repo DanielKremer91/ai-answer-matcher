@@ -19,11 +19,24 @@ def _windows(paragraph: str, target_words: int) -> list[str]:
     Sentences are grouped greedily without overlap; every later window is preceded by the last
     sentence of the previous group when that still fits the limit.
     """
+    return _window_units(split_sentences(paragraph), target_words)
+
+
+def flow_windows(lines: Sequence[str], target_words: int) -> list[str]:
+    """Windows over a whole page as running text. A line break counts as a sentence boundary:
+    headings, list items and table cells carry no full stop, and joined into one text they would
+    fuse into a single endless "sentence" that is never cut (measured on a shop export: 10 % of the
+    text ended up in chunks above twice the target, the largest 313 words at a target of 18)."""
+    units = [sentence for line in lines for sentence in split_sentences(line)]
+    return _window_units(units, target_words)
+
+
+def _window_units(units: Sequence[str], target_words: int) -> list[str]:
     limit = 2 * target_words
     groups: list[list[str]] = []
     current: list[str] = []
     current_words = 0
-    for sentence in split_sentences(paragraph):
+    for sentence in units:
         words = count_words(sentence)
         if current and current_words + words > limit:
             groups.append(current)
@@ -64,10 +77,10 @@ def _plain_line(line: str) -> str:
 
 
 def _window_document(doc: Document, target_words: int) -> list[Chunk]:
-    """Layout ignored: the page as one running text, cut into sentence windows of target size
-    (the same windows the topic comparison uses)."""
-    flat = " ".join(_plain_line(line) for line in doc.text.split("\n") if line.strip())
-    windows = _windows(flat, target_words) if flat else []
+    """Layout ignored: the page as one running text, cut into windows of target size that may cross
+    paragraphs (the same windows the topic comparison uses). Line breaks still end a sentence."""
+    lines = [plain for plain in (_plain_line(line) for line in doc.text.split("\n")) if plain]
+    windows = flow_windows(lines, target_words)
     return [Chunk(doc.url, doc.origin, i, text, count_words(text)) for i, text in enumerate(windows)]
 
 

@@ -212,3 +212,21 @@ def test_ignore_layout_lays_fixed_windows_over_the_running_text():
     assert any("Strom Wasser Gas" in c.text for c in chunks)  # list items are not chunks of their own
     paragraph_chunks, _ = chunk_documents([doc(text)], 12)
     assert [c.text for c in paragraph_chunks] != [c.text for c in chunks]
+
+
+def test_flow_windows_treat_line_breaks_as_sentence_boundaries():
+    """Headings and list items carry no full stop. Joined into one text they would fuse into a single
+    "sentence" that is never cut; with line breaks as boundaries the windows stay near the target."""
+    from aam.chunk import chunk_documents, flow_windows
+    from aam.topics import topic_windows
+
+    items = [f"Hybrid Adapter E{i} Bayonet" for i in range(60)]  # 60 unpunctuated lines, 4 words each
+    windows = flow_windows(items, 12)
+    assert len(windows) > 10 and max(len(w.split()) for w in windows) <= 24
+    text = "\n".join(items)
+    chunks, _ = chunk_documents([doc(text)], 12, ignore_layout=True)
+    assert max(c.words for c in chunks) <= 24
+    assert max(len(w.split()) for w in topic_windows(text, 40)) <= 80
+    # running text still crosses paragraph borders: two short paragraphs share a window
+    prose = "Die Sanierung kostet hundert Euro.\nDazu kommen Erdarbeiten am Haus."
+    assert flow_windows(prose.split("\n"), 10) == ["Die Sanierung kostet hundert Euro. Dazu kommen Erdarbeiten am Haus."]

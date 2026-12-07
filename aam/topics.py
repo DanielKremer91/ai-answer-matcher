@@ -11,7 +11,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from aam.chunk import _windows
+from aam.chunk import flow_windows
 from aam.compare import Embed
 from aam.match import unit_rows, weighted_mean
 from aam.models import OWN, SOURCE, Hit, SegmentedAnswer, Topic
@@ -27,9 +27,10 @@ def topic_target(topic: Topic, content_factor: float) -> int:
 
 
 def topic_windows(text: str, target_words: int) -> list[str]:
-    """Windows of about `target_words` over the whole page, crossing paragraphs, one sentence of overlap."""
-    flat = " ".join(line.strip() for line in text.split("\n") if line.strip())
-    return _windows(flat, target_words) or ([flat] if flat else [])
+    """Windows of about `target_words` over the whole page, crossing paragraphs, one sentence of overlap.
+    A line break counts as a sentence boundary (see `flow_windows`)."""
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    return flow_windows(lines, target_words) or ([" ".join(lines)] if lines else [])
 
 
 def topic_hits(answer: SegmentedAnswer, statement_vectors: Sequence[np.ndarray], page_texts: dict,
