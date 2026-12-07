@@ -1076,3 +1076,39 @@ def test_cited_urls_of_a_markdown_answer_can_be_taken_over_as_source_urls():
     assert not at.exception
     assert at.text_area(key="source_urls").value == "https://www.autodoc.de/info/a"
     assert not any(b.key == "take_cited_urls" for b in at.button)  # nothing left to take over
+
+
+def test_stale_package_modules_are_reloaded_when_the_source_files_changed(monkeypatch):
+    """A hosted app re-runs app.py after an update but keeps the old aam modules in memory; the script
+    must notice and load the current ones (seen on Streamlit Cloud: AttributeError on a new function)."""
+    import sys
+
+    import aam.segment as stale
+
+    before = {name: module for name, module in sys.modules.items() if name == "aam" or name.startswith("aam.")}
+    monkeypatch.delattr(stale, "cited_urls")          # the module as it was before the update
+    monkeypatch.setattr(sys.modules["aam"], "_fingerprint", ("an", "older", "state"))
+    try:
+        at = AppTest.from_file(APP, default_timeout=30).run()
+        assert not at.exception
+        assert hasattr(sys.modules["aam.segment"], "cited_urls")
+        assert sys.modules["aam.segment"] is not stale
+    finally:  # the other tests hold references to the modules imported at collection time
+        for name in [n for n in sys.modules if n == "aam" or n.startswith("aam.")]:
+            del sys.modules[name]
+        sys.modules.update(before)
+
+
+def test_app_and_package_take_the_same_fingerprint():
+    import importlib.util
+
+    import aam
+
+    spec = importlib.util.spec_from_file_location("app_source_only", APP)
+    source = open(APP, encoding="utf-8").read()
+    start = source.index("def _package_fingerprint")
+    end = source.index("\n\n\n", start)
+    namespace = {"Path": __import__("pathlib").Path, "__file__": str(APP)}
+    exec(source[start:end], namespace)  # only the function, not the whole Streamlit script
+    assert namespace["_package_fingerprint"]() == aam.fingerprint() == aam._fingerprint
+    assert spec is not None

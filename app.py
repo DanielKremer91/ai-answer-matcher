@@ -7,17 +7,38 @@ import re
 import time
 from pathlib import Path
 
+import sys
+
 import httpx
 import streamlit as st
 from typing import Optional
 
-from aam import compare, embeddings, extract, gap, gap_report, gap_statements, pipeline, report, segment
-from aam.cache import MemoryCache
-from aam.envfile import load_env_file
-from aam.ingest import chunks_file, content
-from aam.ingest.tables import describe_table_info, read_table_info
-from aam.ingest.urls import parse_urls, url_key
-from aam.models import OWN, SOURCE, Document
+
+def _package_fingerprint() -> tuple:
+    """Name, size and modification time of every source file of the aam package."""
+    root = Path(__file__).parent / "aam"
+    return tuple(sorted((str(p.relative_to(root)), p.stat().st_size, p.stat().st_mtime_ns) for p in root.rglob("*.py")))
+
+
+# After an update of the code (a push to a hosted app) Streamlit re-runs this script, but the modules of
+# the aam package stay in memory as they were at the first import. The script then calls functions the
+# old modules do not have. So: when the package files differ from the ones that were imported, forget
+# the imported modules and let the imports below load the current ones.
+_FINGERPRINT = _package_fingerprint()
+_loaded = sys.modules.get("aam")
+if _loaded is not None and getattr(_loaded, "_fingerprint", None) != _FINGERPRINT:
+    for _name in [name for name in sys.modules if name == "aam" or name.startswith("aam.")]:
+        del sys.modules[_name]
+
+import aam  # noqa: E402  (takes its own fingerprint at import, see aam/__init__.py)
+
+from aam import compare, embeddings, extract, gap, gap_report, gap_statements, pipeline, report, segment  # noqa: E402
+from aam.cache import MemoryCache  # noqa: E402
+from aam.envfile import load_env_file  # noqa: E402
+from aam.ingest import chunks_file, content  # noqa: E402
+from aam.ingest.tables import describe_table_info, read_table_info  # noqa: E402
+from aam.ingest.urls import parse_urls, url_key  # noqa: E402
+from aam.models import OWN, SOURCE, Document  # noqa: E402
 
 PASTED_URL = "Eigener Text (eingefügt)"  # default name of pasted own content when no label is given
 PASTED_SOURCE_URL = "Quelle (eingefügt)"  # same for pasted source / competitor content
@@ -58,6 +79,11 @@ try:
 except (OSError, UnicodeDecodeError):
     st.warning("Die Datei .env konnte nicht gelesen werden und wird ignoriert.")
 state = st.session_state
+if state.get("_aam_fingerprint") != _FINGERPRINT:
+    # results and prepared data of this browser session were built by the previous code: drop them
+    for _key in ("prepared", "prepared_sig", "result", "result_sig", "excel", "gap_result", "gap_sig", "gap_excel"):
+        state.pop(_key, None)
+    state["_aam_fingerprint"] = _FINGERPRINT
 state.setdefault("cache", MemoryCache())
 state.setdefault("fetched", {})  # (origin, url key) -> Document; fetched pages survive re-chunking
 
